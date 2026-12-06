@@ -627,6 +627,34 @@
       return data;
     }
 
+    async function syncSupervisorPinToBackend(supervisorObj, rawPin) {
+      if (!supervisorObj) return null;
+      const cleanPin =
+        rawPin !== undefined && rawPin !== null && String(rawPin).trim() !== ''
+          ? String(rawPin).trim()
+          : supervisorObj.pin !== undefined && supervisorObj.pin !== null
+          ? String(supervisorObj.pin).trim()
+          : '';
+
+      const supPayload = {
+        id: supervisorObj.id || ('sup_' + Date.now()),
+        name: supervisorObj.name || supervisorObj.full_name || 'Supervisor',
+        phone: supervisorObj.phone || '',
+        assignedSiteIds: Array.isArray(supervisorObj.assignedSiteIds)
+          ? supervisorObj.assignedSiteIds
+          : supervisorObj.site
+          ? [supervisorObj.site]
+          : [],
+        ...(cleanPin ? { pin: cleanPin } : {})
+      };
+
+      return await manageSupervisorAuth({
+        action: 'upsert',
+        supervisor: supPayload,
+        pin: cleanPin || null
+      });
+    }
+
     async function logoutSession() {
       if (cloudChannel) { await supabaseClient.removeChannel(cloudChannel); cloudChannel = null; }
       cloudReady = false;
@@ -2377,17 +2405,14 @@ _${state.company.name}_`;
       const submitButton = e.submitter || e.target.querySelector('button[type="submit"]');
       if (submitButton) { submitButton.disabled = true; submitButton.textContent = 'Creating secure account...'; }
       try {
-        await manageSupervisorAuth({
-          action: 'upsert',
-          supervisor: { id, name, phone, assignedSiteIds },
-          pin: pin || null
-        });
+        const supRecord = { id, name, phone, assignedSiteIds };
+        await syncSupervisorPinToBackend(supRecord, pin || null);
         if (supId) {
           const sup = getSupervisorById(supId);
           if (sup) Object.assign(sup, { name, phone, assignedSiteIds });
           showToast(`Updated Supervisor ${name}`, 'success');
         } else {
-          state.supervisors.push({ id, name, phone, assignedSiteIds });
+          state.supervisors.push(supRecord);
           showToast(`Added Supervisor ${name}`, 'success');
         }
         saveState();
